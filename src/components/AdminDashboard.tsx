@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   BarChart3,
   Bell,
   CheckCircle2,
   ClipboardList,
+  Database,
   HardHat,
   LayoutDashboard,
   LogOut,
@@ -34,6 +35,9 @@ import { LiveMap } from './LiveMap.tsx';
 import { MapLocationPicker } from './MapLocationPicker.tsx';
 import { AnalyticsCharts } from './AnalyticsCharts.tsx';
 import { PWAInstallButton } from './PWAControls.tsx';
+import { FirebaseConfigModal } from './FirebaseConfigModal.tsx';
+import { initFirebaseRealtime } from '../lib/firebase.ts';
+import { ref, onValue, off } from 'firebase/database';
 
 type AdminTab =
   | 'overview'
@@ -125,6 +129,50 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [assignPriority, setAssignPriority] = useState<'normal' | 'high' | 'critical'>('high');
   const [assignNotes, setAssignNotes] = useState('');
   const [inspectTask, setInspectTask] = useState<CollectionTask | null>(null);
+
+  // Firebase Config Modal & Live ESP32 /dustbins/bin1 state
+  const [showFirebaseModal, setShowFirebaseModal] = useState(false);
+  const [firebaseConnected, setFirebaseConnected] = useState(false);
+  const [esp32LiveStatus, setEsp32LiveStatus] = useState<{
+    fillLevel: number;
+    distanceCm: number;
+    gasLevel: string | number;
+    battery: number;
+    lastUpdated: string;
+  } | null>(null);
+
+  useEffect(() => {
+    const fb = initFirebaseRealtime();
+    if (!fb) {
+      setFirebaseConnected(false);
+      return;
+    }
+    const bin1Ref = ref(fb.db, 'dustbins/bin1');
+    const unsubscribe = onValue(bin1Ref, (snapshot) => {
+      const val = snapshot.val();
+      if (val) {
+        setFirebaseConnected(true);
+        const fill = Number(val.fillLevel ?? 0);
+        const bat = Number(val.battery ?? 100);
+        setEsp32LiveStatus({
+          fillLevel: fill,
+          distanceCm: Number(val.distanceCm ?? 0),
+          gasLevel: val.gasLevel ?? 'Normal',
+          battery: bat,
+          lastUpdated: String(val.lastUpdated || 'Just now'),
+        });
+      } else {
+        setFirebaseConnected(true);
+      }
+    }, (err) => {
+      console.error('Firebase read error:', err);
+      setFirebaseConnected(false);
+    });
+
+    return () => {
+      off(bin1Ref);
+    };
+  }, []);
 
   // Add & Delete Staff modals
   const [showAddStaffModal, setShowAddStaffModal] = useState(false);
@@ -535,6 +583,19 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               <button
                 type="button"
+                onClick={() => setShowFirebaseModal(true)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold cursor-pointer whitespace-nowrap ${
+                  firebaseConnected
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200 animate-pulse'
+                    : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                }`}
+              >
+                <Database className="h-3.5 w-3.5 text-emerald-600" />
+                Firebase Config {firebaseConnected ? '· Live ESP32 Connected' : ''}
+              </button>
+
+              <button
+                type="button"
                 onClick={onEnablePush}
                 className="hidden sm:inline-flex items-center rounded-lg border border-slate-200 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
               >
@@ -583,6 +644,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {/* OVERVIEW */}
           {activeTab === 'overview' && (
             <>
+              {esp32LiveStatus && (
+                <div className="rounded-xl border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-4 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-white font-bold animate-pulse">
+                      IoT
+                    </div>
+                    <div>
+                      <p className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">
+                        Live Firebase ESP32 Sensor Node (/dustbins/bin1)
+                      </p>
+                      <p className="text-xs text-slate-600 dark:text-slate-400">
+                        Distance: {esp32LiveStatus.distanceCm}cm · Gas: {esp32LiveStatus.gasLevel} · Battery: {esp32LiveStatus.battery}% · Updated: {esp32LiveStatus.lastUpdated}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <div className="text-right">
+                      <span className="font-mono text-xl font-bold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        {esp32LiveStatus.fillLevel}%
+                      </span>
+                      <p className="text-[10px] uppercase font-semibold text-slate-500">
+                        {esp32LiveStatus.fillLevel >= 100 ? 'Full / Critical' : esp32LiveStatus.fillLevel >= 80 ? 'Warning' : 'Normal'}
+                      </p>
+                    </div>
+                    <div className="w-28 h-2.5 rounded-full bg-slate-200 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full ${
+                          esp32LiveStatus.fillLevel >= 100 ? 'bg-red-600' : esp32LiveStatus.fillLevel >= 80 ? 'bg-amber-500' : 'bg-emerald-600'
+                        }`}
+                        style={{ width: `${Math.min(100, esp32LiveStatus.fillLevel)}%` }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
                 {kpiCards.map((k) => (
                   <div
@@ -1679,6 +1776,15 @@ Content-Type: application/json
           </div>
         </div>
       )}
+      {/* FIREBASE CONFIG MODAL */}
+      <FirebaseConfigModal
+        open={showFirebaseModal}
+        onClose={() => setShowFirebaseModal(false)}
+        onConfigSaved={() => {
+          window.location.reload();
+        }}
+        dustbins={dustbins}
+      />
     </div>
   );
 };
