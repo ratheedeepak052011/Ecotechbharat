@@ -1,0 +1,6 @@
+{
+  "name": "Ecotechbharat Smart Dustbin Monitor",
+  "description": "Smart City IoT waste monitoring, live geospatial tracking, garbage collection dispatch, and citizen reporting platform.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
